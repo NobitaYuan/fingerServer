@@ -2,12 +2,13 @@
 
 import asyncio
 import json
+import os
 from contextlib import asynccontextmanager
-from typing import Dict
+from typing import Dict, Set
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-import base64
 
 from app.config import settings
 from app.utils.logger import logger
@@ -19,6 +20,20 @@ from app.api.schemas import SUPPORTED_GESTURES
 
 # Global gesture service instance
 gesture_service: GestureService = None
+
+# 专用线程池用于CPU密集型任务（手势识别）
+# 根据 CPU 核心数配置，设置为 CPU 核心数的 2 倍以充分利用超线程
+CPU_COUNT = os.cpu_count() or 4
+WORKER_COUNT = CPU_COUNT * 2  # 翻倍线程数，提高并发处理能力
+executor = ThreadPoolExecutor(
+    max_workers=WORKER_COUNT,
+    thread_name_prefix="gesture_worker"
+)
+logger.info(f"Initialized thread pool with {WORKER_COUNT} workers (CPU cores: {CPU_COUNT})")
+
+# 活跃连接集合
+active_connections: Set[WebSocket] = set()
+MAX_CONNECTIONS = 5  # 最大并发WebSocket连接数
 
 
 @asynccontextmanager
@@ -36,6 +51,8 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     logger.info("Shutting down gesture recognition service...")
+    executor.shutdown(wait=True)
+    logger.info("Thread pool shutdown complete")
 
 
 # Create FastAPI app
@@ -95,9 +112,16 @@ async def gesture_stream(websocket: WebSocket):
         "hand_landmarks": [...]
     }
     """
+    # 检查连接数限制
+    if len(active_connections) >= MAX_CONNECTIONS:
+        await websocket.close(code=1008, reason=f"Server at maximum capacity ({MAX_CONNECTIONS} connections)")
+        logger.warning(f"Rejected connection from {websocket.client.host if websocket.client else 'unknown'}: too many connections")
+        return
+
     await websocket.accept()
+    active_connections.add(websocket)
     client_host = websocket.client.host if websocket.client else "unknown"
-    logger.info(f"WebSocket connection established from {client_host}")
+    logger.info(f"WebSocket connection established from {client_host} (active: {len(active_connections)}/{MAX_CONNECTIONS})")
 
     # 处理状态跟踪
     last_processed_frame_id = 0
@@ -132,15 +156,12 @@ async def gesture_stream(websocket: WebSocket):
             processing = True
 
             try:
-                # 解码 base64 图像
-                frame_bytes = base64.b64decode(request['frame'])
-
-                # 识别手势（在线程池中运行避免阻塞）
+                # 识别手势（在专用线程池中运行，包括 base64 解码）
                 loop = asyncio.get_event_loop()
                 gestures, hand_landmarks, inference_time = await loop.run_in_executor(
-                    None,
-                    gesture_service.recognize_from_bytes,
-                    frame_bytes,
+                    executor,  # 使用专用线程池
+                    gesture_service.recognize_from_base64,
+                    request['frame'],
                     True  # return_landmarks
                 )
 
@@ -172,4 +193,5 @@ async def gesture_stream(websocket: WebSocket):
     except Exception as e:
         logger.error(f"WebSocket error: {e}")
     finally:
-        logger.info(f"WebSocket connection ended for {client_host}")
+        active_connections.discard(websocket)
+        logger.info(f"WebSocket connection ended for {client_host} (active: {len(active_connections)})")

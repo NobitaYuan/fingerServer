@@ -71,25 +71,31 @@ class FingerCounter:
         """
         判断拇指是否伸出
 
-        拇指判断逻辑：
-        - 比较指尖(4)和指根(2)到手腕(0)的距离
-        - 如果指尖距离更远，说明拇指伸出
+        改进的判断逻辑：
+        1. 比较拇指指尖(4)和拇指IP关节(3)到手腕(0)的距离
+        2. 使用更严格的阈值
         """
         wrist = landmarks[0]
         thumb_tip = landmarks[4]
-        thumb_mcp = landmarks[2]
+        thumb_ip = landmarks[3]
 
-        # 计算距离（使用x, y坐标）
+        # 计算到手腕的距离
         tip_to_wrist = ((thumb_tip.x - wrist.x)**2 + (thumb_tip.y - wrist.y)**2)**0.5
-        mcp_to_wrist = ((thumb_mcp.x - wrist.x)**2 + (thumb_mcp.y - wrist.y)**2)**0.5
+        ip_to_wrist = ((thumb_ip.x - wrist.x)**2 + (thumb_ip.y - wrist.y)**2)**0.5
 
-        # 拇指伸出时，指尖到手腕的距离应该明显大于指根到手腕的距离
-        return tip_to_wrist > mcp_to_wrist * 1.2
+        # 拇指伸出时，指尖应该明显比IP关节更远离手腕
+        # 使用更严格的阈值 1.3（之前是 1.2）
+        return tip_to_wrist > ip_to_wrist * 1.3
 
     @staticmethod
     def _is_finger_extended(landmarks: List[HandLandmark], finger_idx: int) -> bool:
         """
         判断其他手指是否伸直
+
+        改进的判断逻辑：
+        1. 检查指尖是否比PIP关节更远离手腕
+        2. 检查指尖是否在MCP关节的外侧（防止弯曲手指误判）
+        3. 使用更严格的阈值
 
         Args:
             landmarks: 手部关键点
@@ -100,22 +106,38 @@ class FingerCounter:
         """
         # 获取该手指的关键点索引
         finger_indices = list(FingerCounter.FINGER_INDICES.values())[finger_idx]
-        pip_idx = finger_indices[1]  # 第二关节
-        tip_idx = finger_indices[3]  # 指尖
-        mcp_idx = finger_indices[0]  # 指根
+        pip_idx = finger_indices[1]  # 第二关节 (PIP)
+        tip_idx = finger_indices[3]  # 指尖 (TIP)
+        mcp_idx = finger_indices[0]  # 指根 (MCP)
 
-        # 使用手腕(0)和指根(mcp)作为基准
         wrist = landmarks[0]
         mcp = landmarks[mcp_idx]
         pip = landmarks[pip_idx]
         tip = landmarks[tip_idx]
 
-        # 计算到手腕的距离
-        tip_dist = ((tip.x - wrist.x)**2 + (tip.y - wrist.y)**2)**0.5
-        pip_dist = ((pip.x - wrist.x)**2 + (pip.y - wrist.y)**2)**0.5
+        # 1. 计算到手腕的距离
+        tip_to_wrist = ((tip.x - wrist.x)**2 + (tip.y - wrist.y)**2)**0.5
+        pip_to_wrist = ((pip.x - wrist.x)**2 + (pip.y - wrist.y)**2)**0.5
 
-        # 如果指尖距离明显大于第二关节距离，说明手指伸直
-        return tip_dist > pip_dist * 1.1
+        # 2. 检查指尖是否比PIP关节更远（基本条件）
+        # 提高阈值从 1.1 到 1.25，更严格
+        if tip_to_wrist <= pip_to_wrist * 1.25:
+            return False
+
+        # 3. 额外检查：指尖应该在MCP关节的外侧
+        # 这可以防止手指弯曲时被误判为伸直
+        # 计算指根到指尖和指根到PIP的向量
+        mcp_to_tip_x = tip.x - mcp.x
+        mcp_to_tip_y = tip.y - mcp.y
+        mcp_to_pip_x = pip.x - mcp.x
+        mcp_to_pip_y = pip.y - mcp.y
+
+        # 如果指尖和PIP在MCP的同一侧，且指尖更远，说明手指伸直
+        # 简化判断：检查指尖到MCP的距离是否大于PIP到MCP的距离
+        mcp_to_tip_dist = (mcp_to_tip_x**2 + mcp_to_tip_y**2)**0.5
+        mcp_to_pip_dist = (mcp_to_pip_x**2 + mcp_to_pip_y**2)**0.5
+
+        return mcp_to_tip_dist > mcp_to_pip_dist * 1.2
 
     @staticmethod
     def get_gesture_name(landmarks: List[HandLandmark]) -> str:

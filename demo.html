@@ -19,7 +19,7 @@
         }
 
         .container {
-            max-width: 1200px;
+            /* max-width: 1200px; */
             margin: 0 auto;
         }
 
@@ -306,8 +306,8 @@
     <script>
         // 配置
         const WS_URL = 'ws://localhost:8000/api/v1/gesture/stream';
-        const FRAME_SKIP = 2; // 跳帧数，2=每3帧处理1帧，降低服务器负载
-        const JPEG_QUALITY = 0.7; // JPEG 质量
+        const FRAME_SKIP = 2; // 跳帧数，1=每2帧处理1帧，降低服务器负载
+        const JPEG_QUALITY = 0.8; // JPEG 质量
 
         // DOM 元素
         const video = document.getElementById('video');
@@ -332,13 +332,11 @@
         let stream = null;
         let isRecognizing = false;
         let frameCount = 0;
-        let lastFrameTime = Date.now();
+        let lastFpsTime = Date.now();  // 用于计算显示的 FPS
         let frameSkipCounter = 0;
         let latestLandmarks = null;  // 保存最新的手部关键点数据
         let lastLandmarksTime = 0;   // 最后一次检测到手部的时间戳
         const LANDMARKS_TIMEOUT = 200; // 骨架显示超时时间（毫秒），超时后不显示
-        let renderFrameCount = 0;  // 渲染帧计数器
-        let lastRenderTime = Date.now();  // 上次渲染时间
 
         // 手势表情映射
         const gestureEmojis = {
@@ -357,6 +355,24 @@
             'Five_Fingers': '🖐️',
             'Thumb_Only': '👍',
             'Three_Fingers_OK_Ready': '👌',
+        };
+
+        // 手势中文名称映射
+        const gestureNamesCN = {
+            'Thumbs_Up': '点赞',
+            'Thumbs_Down': '点踩',
+            'Victory': '胜利',
+            'Pointing_Up': '指向',
+            'Closed_Fist': '握拳',
+            'Open_Palm': '张开手掌',
+            'ILoveYou': '我爱你',
+            'One_Finger': '一根手指',
+            'Two_Fingers': '两根手指',
+            'Three_Fingers': '三根手指',
+            'Four_Fingers': '四根手指',
+            'Five_Fingers': '五根手指',
+            'Thumb_Only': '仅拇指',
+            'Three_Fingers_OK_Ready': 'OK准备',
         };
 
         // 连接 WebSocket
@@ -427,17 +443,6 @@
         function sendFrames() {
             if (!isRecognizing) return;
 
-            // 计算实际渲染帧率
-            renderFrameCount++;
-            const currentTime = Date.now();
-            const renderElapsed = currentTime - lastRenderTime;
-            if (renderElapsed >= 1000) {  // 每秒更新一次
-                const renderFps = Math.round(renderFrameCount * 1000 / renderElapsed);
-                console.log(`实际渲染帧率: ${renderFps} fps`);
-                renderFrameCount = 0;
-                lastRenderTime = currentTime;
-            }
-
             // 跳帧处理
             if (frameSkipCounter < FRAME_SKIP) {
                 frameSkipCounter++;
@@ -495,12 +500,12 @@
 
             // 计算 FPS
             const now = Date.now();
-            const elapsed = (now - lastFrameTime) / 1000;
+            const elapsed = (now - lastFpsTime) / 1000;
             if (elapsed > 0) {
                 const fps = (1 / elapsed).toFixed(1);
                 fpsEl.textContent = fps;
             }
-            lastFrameTime = now;
+            lastFpsTime = now;
 
             // 显示手势结果
             if (result.gestures && result.gestures.length > 0) {
@@ -521,9 +526,9 @@
                 }
 
                 gestureEmoji.textContent = gestureEmojis[gesture.category_name] || '❓';
-                gestureName.textContent = gesture.category_name;
+                gestureName.textContent = gestureNamesCN[gesture.category_name] || gesture.category_name;
                 gestureConfidence.textContent = `置信度: ${(gesture.score * 100).toFixed(1)}%`;
-                gestureHand.textContent = gesture.handedness ? `手: ${gesture.handedness}` : '';
+                gestureHand.textContent = gesture.handedness ? `手: ${gesture.handedness === 'Left' ? '左' : '右'}` : '';
             } else {
                 gestureEmoji.textContent = '🤷';
                 gestureName.textContent = '未检测到手势';
