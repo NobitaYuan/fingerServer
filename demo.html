@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>手势识别演示 - Gesture Recognition Demo</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            color: white;
+            text-align: center;
+            margin-bottom: 30px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        .card h2 {
+            color: #667eea;
+            margin-bottom: 15px;
+            font-size: 1.3em;
+        }
+
+        .video-container {
+            position: relative;
+            background: #f0f0f0;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        video {
+            width: 100%;
+            height: auto;
+            /* 隐藏原始视频，只显示 canvas */
+            /* display: none; */
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            pointer-events: none;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            flex: 1;
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: bold;
+        }
+
+        .btn-start {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .btn-start:hover {
+            background: #45a049;
+            transform: translateY(-2px);
+        }
+
+        .btn-stop {
+            background: #f44336;
+            color: white;
+        }
+
+        .btn-stop:hover {
+            background: #da190b;
+            transform: translateY(-2px);
+        }
+
+        .btn-stop:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .btn-upload {
+            background: #2196F3;
+            color: white;
+        }
+
+        .btn-upload:hover {
+            background: #0b7dda;
+            transform: translateY(-2px);
+        }
+
+        .result-card {
+            min-height: 300px;
+        }
+
+        .status {
+            padding: 10px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        .status.disconnected {
+            background: #ffebee;
+            color: #c62828;
+        }
+
+        .status.connecting {
+            background: #fff3e0;
+            color: #ef6c00;
+        }
+
+        .status.connected {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .gesture-result {
+            text-align: center;
+            padding: 30px;
+        }
+
+        .gesture-emoji {
+            font-size: 120px;
+            margin-bottom: 20px;
+            animation: pulse 0.5s ease-in-out;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        .gesture-name {
+            font-size: 32px;
+            font-weight: bold;
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+
+        .gesture-confidence {
+            font-size: 18px;
+            color: #666;
+            margin-bottom: 10px;
+        }
+
+        .gesture-hand {
+            font-size: 16px;
+            color: #999;
+        }
+
+        .stats {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 8px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            font-size: 14px;
+        }
+
+        .stat-item {
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .stat-label {
+            color: #666;
+        }
+
+        .stat-value {
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .landmarks-info {
+            margin-top: 15px;
+            padding: 10px;
+            background: #f9f9f9;
+            border-radius: 8px;
+            font-size: 12px;
+            color: #666;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        @media (max-width: 768px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 手势识别实时演示</h1>
+
+        <div class="main-content">
+            <!-- 左侧：视频区域 -->
+            <div class="card">
+                <h2>📹 视频输入</h2>
+                <div class="video-container">
+                    <video id="video" autoplay playsinline></video>
+                    <canvas id="canvas"></canvas>
+                </div>
+                <div class="controls">
+                    <button id="startBtn" class="btn-start">🎥 开启摄像头</button>
+                    <button id="stopBtn" class="btn-stop" disabled>⏹️ 停止识别</button>
+                    <label class="btn-upload">
+                        📁 上传图片
+                        <input type="file" id="fileInput" accept="image/*">
+                    </label>
+                </div>
+            </div>
+
+            <!-- 右侧：结果区域 -->
+            <div class="card result-card">
+                <h2>🎊 识别结果</h2>
+                <div id="status" class="status disconnected">
+                    ⚫ 未连接
+                </div>
+
+                <div id="result" class="gesture-result">
+                    <div class="gesture-emoji" id="gestureEmoji">🤔</div>
+                    <div class="gesture-name" id="gestureName">等待手势...</div>
+                    <div class="gesture-confidence" id="gestureConfidence"></div>
+                    <div class="gesture-hand" id="gestureHand"></div>
+
+                    <div class="stats">
+                        <div class="stats-grid">
+                            <div class="stat-item">
+                                <span class="stat-label">帧 ID:</span>
+                                <span class="stat-value" id="frameId">-</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">推理时间:</span>
+                                <span class="stat-value" id="inferenceTime">- ms</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">FPS:</span>
+                                <span class="stat-value" id="fps">-</span>
+                            </div>
+                            <div class="stat-item">
+                                <span class="stat-label">总帧数:</span>
+                                <span class="stat-value" id="totalFrames">0</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="landmarks-info" id="landmarksInfo">
+                        关键点数据将显示在这里...
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 配置
+        const WS_URL = 'ws://localhost:8000/api/v1/gesture/stream';
+        const FRAME_SKIP = 2; // 跳帧数，2=每3帧处理1帧，降低服务器负载
+        const JPEG_QUALITY = 0.7; // JPEG 质量
+
+        // DOM 元素
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const fileInput = document.getElementById('fileInput');
+        const statusEl = document.getElementById('status');
+        const gestureEmoji = document.getElementById('gestureEmoji');
+        const gestureName = document.getElementById('gestureName');
+        const gestureConfidence = document.getElementById('gestureConfidence');
+        const gestureHand = document.getElementById('gestureHand');
+        const frameIdEl = document.getElementById('frameId');
+        const inferenceTimeEl = document.getElementById('inferenceTime');
+        const fpsEl = document.getElementById('fps');
+        const totalFramesEl = document.getElementById('totalFrames');
+        const landmarksInfoEl = document.getElementById('landmarksInfo');
+
+        // 状态变量
+        let websocket = null;
+        let stream = null;
+        let isRecognizing = false;
+        let frameCount = 0;
+        let lastFrameTime = Date.now();
+        let frameSkipCounter = 0;
+        let latestLandmarks = null;  // 保存最新的手部关键点数据
+        let lastLandmarksTime = 0;   // 最后一次检测到手部的时间戳
+        const LANDMARKS_TIMEOUT = 200; // 骨架显示超时时间（毫秒），超时后不显示
+        let renderFrameCount = 0;  // 渲染帧计数器
+        let lastRenderTime = Date.now();  // 上次渲染时间
+
+        // 手势表情映射
+        const gestureEmojis = {
+            'Thumbs_Up': '👍',
+            'Thumbs_Down': '👎',
+            'Victory': '✌️',
+            'Pointing_Up': '☝️',
+            'Closed_Fist': '✊',
+            'Open_Palm': '🖐️',
+            'ILoveYou': '🤟',
+            // 手指计数手势
+            'One_Finger': '☝️',
+            'Two_Fingers': '✌️',
+            'Three_Fingers': '🤟',
+            'Four_Fingers': '🖖',
+            'Five_Fingers': '🖐️',
+            'Thumb_Only': '👍',
+            'Three_Fingers_OK_Ready': '👌',
+        };
+
+        // 连接 WebSocket
+        function connectWebSocket() {
+            updateStatus('connecting', '🟡 正在连接...');
+
+            websocket = new WebSocket(WS_URL);
+
+            websocket.onopen = () => {
+                console.log('WebSocket 连接成功');
+                updateStatus('connected', '🟢 已连接');
+            };
+
+            websocket.onmessage = (event) => {
+                const result = JSON.parse(event.data);
+                displayResult(result);
+            };
+
+            websocket.onerror = (error) => {
+                console.error('WebSocket 错误:', error);
+                updateStatus('disconnected', '🔴 连接错误');
+            };
+
+            websocket.onclose = () => {
+                console.log('WebSocket 连接关闭');
+                updateStatus('disconnected', '⚫ 未连接');
+                if (isRecognizing) {
+                    stopRecognition();
+                }
+            };
+        }
+
+        // 更新连接状态
+        function updateStatus(status, message) {
+            statusEl.className = `status ${status}`;
+            statusEl.textContent = message;
+        }
+
+        // 开启摄像头
+        async function startCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: 'user'
+                    }
+                });
+                video.srcObject = stream;
+                isRecognizing = true;
+
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+
+                connectWebSocket();
+                video.addEventListener('loadedmetadata', () => {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    sendFrames();
+                });
+            } catch (error) {
+                console.error('无法访问摄像头:', error);
+                alert('无法访问摄像头，请确保已授予权限');
+            }
+        }
+
+        // 发送视频帧
+        function sendFrames() {
+            if (!isRecognizing) return;
+
+            // 计算实际渲染帧率
+            renderFrameCount++;
+            const currentTime = Date.now();
+            const renderElapsed = currentTime - lastRenderTime;
+            if (renderElapsed >= 1000) {  // 每秒更新一次
+                const renderFps = Math.round(renderFrameCount * 1000 / renderElapsed);
+                console.log(`实际渲染帧率: ${renderFps} fps`);
+                renderFrameCount = 0;
+                lastRenderTime = currentTime;
+            }
+
+            // 跳帧处理
+            if (frameSkipCounter < FRAME_SKIP) {
+                frameSkipCounter++;
+                requestAnimationFrame(sendFrames);
+                return;
+            }
+            frameSkipCounter = 0;
+
+            // 从 video 元素获取图片数据（用于发送到服务器）
+            // 创建临时 canvas 来获取图片数据
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+            tempCtx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+            const imageData = tempCanvas.toDataURL('image/jpeg', JPEG_QUALITY);
+
+            // 清空主 canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 如果有最新的关键点数据且未超时，绘制骨架
+            const now = Date.now();
+            if (latestLandmarks && (now - lastLandmarksTime) < LANDMARKS_TIMEOUT) {
+                drawHandLandmarksOnCurrentFrame(latestLandmarks);
+            } else if ((now - lastLandmarksTime) >= LANDMARKS_TIMEOUT) {
+                // 超时后清空缓存数据
+                latestLandmarks = null;
+            }
+
+            // 发送到服务器
+            if (websocket && websocket.readyState === WebSocket.OPEN) {
+                frameCount++;
+                const request = {
+                    frame: imageData.split(',')[1], // 移除 data URL 前缀
+                    frame_id: frameCount,
+                    timestamp: Date.now()
+                };
+                websocket.send(JSON.stringify(request));
+            }
+
+            requestAnimationFrame(sendFrames);
+        }
+
+        // 显示识别结果
+        function displayResult(result) {
+            if (result.error) {
+                console.error('识别错误:', result.error);
+                return;
+            }
+
+            // 更新统计信息
+            frameIdEl.textContent = result.frame_id || '-';
+            inferenceTimeEl.textContent = `${result.inference_time_ms?.toFixed(1) || '-'} ms`;
+            totalFramesEl.textContent = result.frame_id || frameCount;
+
+            // 计算 FPS
+            const now = Date.now();
+            const elapsed = (now - lastFrameTime) / 1000;
+            if (elapsed > 0) {
+                const fps = (1 / elapsed).toFixed(1);
+                fpsEl.textContent = fps;
+            }
+            lastFrameTime = now;
+
+            // 显示手势结果
+            if (result.gestures && result.gestures.length > 0) {
+                // 优先显示手指计数手势（通常在数组第二个）
+                // 因为手指计数更精确，支持更多手势
+                let gesture = result.gestures[0];
+
+                // 如果有多个手势，优先选择手指计数相关的手势
+                if (result.gestures.length > 1) {
+                    const fingerCountGesture = result.gestures.find(g =>
+                        ['One_Finger', 'Two_Fingers', 'Three_Fingers',
+                         'Four_Fingers', 'Five_Fingers', 'Thumb_Only',
+                         'Three_Fingers_OK_Ready', 'Closed_Fist', 'Open_Palm'].includes(g.category_name)
+                    );
+                    if (fingerCountGesture) {
+                        gesture = fingerCountGesture;
+                    }
+                }
+
+                gestureEmoji.textContent = gestureEmojis[gesture.category_name] || '❓';
+                gestureName.textContent = gesture.category_name;
+                gestureConfidence.textContent = `置信度: ${(gesture.score * 100).toFixed(1)}%`;
+                gestureHand.textContent = gesture.handedness ? `手: ${gesture.handedness}` : '';
+            } else {
+                gestureEmoji.textContent = '🤷';
+                gestureName.textContent = '未检测到手势';
+                gestureConfidence.textContent = '';
+                gestureHand.textContent = '';
+            }
+
+            // 显示关键点信息并保存用于绘制
+            if (result.hand_landmarks && result.hand_landmarks.length > 0) {
+                const landmarks = result.hand_landmarks;
+                latestLandmarks = landmarks;  // 保存最新的关键点数据
+                lastLandmarksTime = Date.now();  // 更新检测时间
+                landmarksInfoEl.textContent = `检测到 ${landmarks.length} 个关键点\n` +
+                    `首点: x=${landmarks[0].x.toFixed(3)}, y=${landmarks[0].y.toFixed(3)}, z=${landmarks[0].z.toFixed(3)}\n` +
+                    `末点: x=${landmarks[20].x.toFixed(3)}, y=${landmarks[20].y.toFixed(3)}, z=${landmarks[20].z.toFixed(3)}`;
+            } else {
+                landmarksInfoEl.textContent = '未检测到手部关键点';
+                // 不立即清空 latestLandmarks，让超时机制处理
+            }
+        }
+
+        // 手部关键点连接关系（骨架）
+        const HAND_CONNECTIONS = [
+            [0, 1], [1, 2], [2, 3], [3, 4],     // 拇指
+            [0, 5], [5, 6], [6, 7], [7, 8],     // 食指
+            [0, 9], [9, 10], [10, 11], [11, 12], // 中指
+            [0, 13], [13, 14], [14, 15], [15, 16], // 无名指
+            [0, 17], [17, 18], [18, 19], [19, 20], // 小指
+            [5, 9], [9, 13], [13, 17]          // 手掌
+        ];
+
+        // 在当前 canvas 上绘制手部关键点和骨架（不重新绘制视频帧）
+        function drawHandLandmarksOnCurrentFrame(landmarks) {
+            const width = canvas.width;
+            const height = canvas.height;
+
+            // 绘制连接线（骨架）
+            ctx.strokeStyle = '#00FF00';
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+
+            HAND_CONNECTIONS.forEach(([start, end]) => {
+                const startPoint = landmarks[start];
+                const endPoint = landmarks[end];
+
+                ctx.beginPath();
+                ctx.moveTo(startPoint.x * width, startPoint.y * height);
+                ctx.lineTo(endPoint.x * width, endPoint.y * height);
+                ctx.stroke();
+            });
+
+            // 绘制关键点（只绘制圆点，不绘制编号）
+            landmarks.forEach((landmark, index) => {
+                const x = landmark.x * width;
+                const y = landmark.y * height;
+
+                // 根据关键点类型设置不同颜色和大小
+                let color, radius;
+                if (index === 0) {
+                    // 手腕（关键点0）- 蓝色，大一点
+                    color = '#0066FF';
+                    radius = 8;
+                } else if ([4, 8, 12, 16, 20].includes(index)) {
+                    // 指尖 - 红色，大一点
+                    color = '#FF4444';
+                    radius = 6;
+                } else if ([1, 5, 9, 13, 17].includes(index)) {
+                    // 指根 - 黄色
+                    color = '#FFAA00';
+                    radius = 4;
+                } else {
+                    // 其他关节 - 绿色
+                    color = '#00FF00';
+                    radius = 4;
+                }
+
+                // 绘制点
+                ctx.beginPath();
+                ctx.arc(x, y, radius, 0, 2 * Math.PI);
+                ctx.fillStyle = color;
+                ctx.fill();
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // 不再绘制编号，提升性能
+            });
+        }
+
+        // 绘制手部关键点和骨架（重新绘制视频帧 + 骨架）
+        function drawHandLandmarks(landmarks) {
+            if (!video.srcObject) return;
+
+            // 绘制当前视频帧到 canvas
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            // 绘制骨架和关键点
+            drawHandLandmarksOnCurrentFrame(landmarks);
+        }
+
+        // 停止识别
+        function stopRecognition() {
+            isRecognizing = false;
+
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                stream = null;
+            }
+
+            if (websocket) {
+                websocket.close();
+                websocket = null;
+            }
+
+            video.srcObject = null;
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+
+            // 重置显示
+            gestureEmoji.textContent = '🤔';
+            gestureName.textContent = '等待手势...';
+            gestureConfidence.textContent = '';
+            gestureHand.textContent = '';
+        }
+
+        // 处理文件上传
+        fileInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    ctx.drawImage(img, 0, 0);
+
+                    const imageData = canvas.toDataURL('image/jpeg', 0.8);
+
+                    // 发送单张图片
+                    if (!websocket || websocket.readyState !== WebSocket.OPEN) {
+                        connectWebSocket();
+                    }
+
+                    websocket.onopen = () => {
+                        const request = {
+                            frame: imageData.split(',')[1],
+                            frame_id: ++frameCount,
+                            timestamp: Date.now()
+                        };
+                        websocket.send(JSON.stringify(request));
+                    };
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // 按钮事件
+        startBtn.addEventListener('click', startCamera);
+        stopBtn.addEventListener('click', stopRecognition);
+
+        // 页面关闭时清理
+        window.addEventListener('beforeunload', () => {
+            stopRecognition();
+        });
+    </script>
+</body>
+</html>
